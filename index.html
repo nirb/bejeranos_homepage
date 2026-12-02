@@ -300,19 +300,9 @@
              To add more buttons in the future, simply duplicate an <a> tag below.
              All styles, colors, and behaviors are automatically inherited!
              ======================================================== -->
-        <div class="buttons-list" id="unlockedButtonsList">
-          <a class="hidden-buttons" href="https://files.instinct.com/yfj1tzvii7jf" target="_blank"
-            rel="noopener noreferrer">
-            מתכוני הבית
-          </a>
-          <a class="hidden-buttons" href="https://tasks.bejeranos.com" target="_blank"
-            rel="noopener noreferrer">
-            משימות
-          </a>
-          <a class="hidden-buttons" href="https://travel.bejeranos.com" target="_blank"
-            rel="noopener noreferrer">
-            Travel
-          </a>
+        <div class="buttons-list" id="unlockedButtonsList"></div>
+        <div class="dialog-footer">
+          <button type="button" class="relock-btn" id="relockBtn">Lock again</button>
         </div>
       </div>
     </div>
@@ -328,22 +318,9 @@
 
   <script>
     (function () {
-      // Dynamic password calculation based on browser datetime:
-      // Password = encrypted base PIN + (day of week: Sunday = 1, Monday = 2, ..., Friday = 6, Saturday = 7)
-      const _ENC_BASE = 'WlRfVg==';
-      const _ENC_KEY = 'bejerano_key';
-
-      function getBasePin() {
-        return atob(_ENC_BASE).split('').map((char, index) =>
-          String.fromCharCode(char.charCodeAt(0) ^ _ENC_KEY.charCodeAt(index % _ENC_KEY.length))
-        ).join('');
-      }
-
-      function getExpectedPassword() {
-        const dayOfWeekNumber = new Date().getDay() + 1;
-        return getBasePin() + dayOfWeekNumber;
-      }
-
+      // The protected links and password check live server-side (Cloudflare Pages
+      // Function + secret). This page's HTML contains neither the links nor any
+      // password material; the server only returns the links to an unlocked session.
       const moreDialog = document.getElementById('moreDialog');
       const moreBtn = document.getElementById('moreBtn');
       const closeDialogBtn = document.getElementById('closeDialogBtn');
@@ -352,28 +329,67 @@
       const passwordError = document.getElementById('passwordError');
       const passwordView = document.getElementById('passwordView');
       const buttonsView = document.getElementById('buttonsView');
+      const unlockedButtonsList = document.getElementById('unlockedButtonsList');
       const relockBtn = document.getElementById('relockBtn');
 
       let isUnlocked = sessionStorage.getItem('more_unlocked') === 'true';
+      let linksLoaded = false;
 
-      function updateViewState() {
-        if (isUnlocked) {
-          passwordView.style.display = 'none';
-          buttonsView.style.display = 'block';
-        } else {
-          passwordView.style.display = 'block';
-          buttonsView.style.display = 'none';
-          passwordInput.value = '';
-          passwordError.style.display = 'none';
-          passwordInput.classList.remove('input-error');
-        }
+      function renderLinks(links) {
+        unlockedButtonsList.innerHTML = '';
+        links.forEach((link) => {
+          const a = document.createElement('a');
+          a.className = 'hidden-buttons';
+          a.href = link.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = link.label;
+          unlockedButtonsList.appendChild(a);
+        });
+        linksLoaded = true;
       }
 
-      function openModal() {
-        updateViewState();
+      async function loadLinks() {
+        try {
+          const res = await fetch('/api/links');
+          if (res.ok) {
+            renderLinks(await res.json());
+            return true;
+          }
+        } catch (e) { /* network error: treat as locked */ }
+        return false;
+      }
+
+      function showLocked() {
+        isUnlocked = false;
+        linksLoaded = false;
+        sessionStorage.removeItem('more_unlocked');
+        unlockedButtonsList.innerHTML = '';
+        passwordView.style.display = 'block';
+        buttonsView.style.display = 'none';
+        passwordInput.value = '';
+        passwordError.style.display = 'none';
+        passwordInput.classList.remove('input-error');
+      }
+
+      function showUnlocked() {
+        passwordView.style.display = 'none';
+        buttonsView.style.display = 'block';
+      }
+
+      async function openModal() {
         moreBtn.setAttribute('aria-expanded', 'true');
         moreDialog.showModal();
-        if (!isUnlocked) {
+        if (isUnlocked) {
+          // Session cookie may have expired even if sessionStorage says unlocked.
+          if (!linksLoaded && !(await loadLinks())) {
+            showLocked();
+            setTimeout(() => passwordInput.focus(), 60);
+            return;
+          }
+          showUnlocked();
+        } else {
+          showLocked();
           setTimeout(() => passwordInput.focus(), 60);
         }
       }
@@ -399,31 +415,35 @@
         });
       }
 
-      // Password submission
-      passwordForm.addEventListener('submit', (e) => {
+      // Password submission: verified server-side only.
+      passwordForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const entered = passwordInput.value.trim();
-        const expected = getExpectedPassword();
-
-        if (entered === expected) {
-          isUnlocked = true;
-          sessionStorage.setItem('more_unlocked', 'true');
-          updateViewState();
-        } else {
-          passwordError.style.display = 'block';
-          passwordInput.classList.remove('input-error');
-          // Re-trigger shake animation
-          void passwordInput.offsetWidth;
-          passwordInput.classList.add('input-error');
-          passwordInput.select();
-        }
+        try {
+          const res = await fetch('/api/unlock', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ password: entered })
+          });
+          if (res.ok && (await loadLinks())) {
+            isUnlocked = true;
+            sessionStorage.setItem('more_unlocked', 'true');
+            showUnlocked();
+            return;
+          }
+        } catch (err) { /* fall through to error state */ }
+        passwordError.style.display = 'block';
+        passwordInput.classList.remove('input-error');
+        // Re-trigger shake animation
+        void passwordInput.offsetWidth;
+        passwordInput.classList.add('input-error');
+        passwordInput.select();
       });
 
-      // Relock option
-      relockBtn.addEventListener('click', () => {
-        isUnlocked = false;
-        sessionStorage.removeItem('more_unlocked');
-        updateViewState();
+      // Relock: end the server session and return to the password view.
+      relockBtn.addEventListener('click', async () => {
+        try { await fetch('/api/lock', { method: 'POST' }); } catch (e) { /* ignore */ }
+        showLocked();
         passwordInput.focus();
       });
     })();
