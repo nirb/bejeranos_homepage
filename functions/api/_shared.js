@@ -43,7 +43,7 @@ export async function safeEqual(a, b) {
 }
 
 export const SESSION_COOKIE = 'more_session';
-export const SESSION_MAX_AGE = 7 * 24 * 3600; // seconds
+export const SESSION_MAX_AGE = 3600; // seconds (1 hour)
 
 export async function sessionCookieValue(env) {
   const exp = Date.now() + SESSION_MAX_AGE * 1000;
