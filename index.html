@@ -238,12 +238,21 @@
       margin-top: 4px;
     }
 
-    /* Buttons container: easily add future buttons */
     .buttons-list {
       display: flex;
       flex-direction: column;
       gap: 12px;
       margin-top: 16px;
+    }
+
+    .public-links {
+      margin-bottom: 20px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #eee7df;
+    }
+
+    .protected-title {
+      font-size: 16px;
     }
 
     .buttons-list .hidden-buttons {
@@ -285,10 +294,15 @@
     <div class="dialog-card">
       <button type="button" class="close-btn" id="closeDialogBtn" aria-label="Close">✕</button>
 
+      <h2 id="dialogTitle" class="dialog-title">More</h2>
+      <div class="buttons-list public-links">
+        <a class="hidden-buttons" href="https://food.bejeranos.com/" lang="he" dir="rtl">אוכל טעים</a>
+      </div>
+
       <!-- View 1: Password Prompt (shown when locked) -->
       <div id="passwordView">
-        <h2 id="dialogTitle" class="dialog-title">Enter Password</h2>
-        <p class="dialog-desc">Please enter the password to view options.</p>
+        <h3 class="dialog-title protected-title">Tasks &amp; Travel</h3>
+        <p class="dialog-desc">Enter the password to open Tasks or Travel.</p>
         <form id="passwordForm" class="password-form" onsubmit="return false;">
           <input type="password" id="passwordInput" class="password-input" placeholder="Password"
             autocomplete="current-password" required />
@@ -303,13 +317,7 @@
 
       <!-- View 2: Unlocked Buttons (shown when password is correct) -->
       <div id="buttonsView" style="display: none;">
-        <h2 class="dialog-title">Downloads & Links</h2>
-
-        <!-- ========================================================
-             BUTTONS LIST:
-             To add more buttons in the future, simply duplicate an <a> tag below.
-             All styles, colors, and behaviors are automatically inherited!
-             ======================================================== -->
+        <h3 class="dialog-title protected-title">Tasks &amp; Travel</h3>
         <div class="buttons-list" id="unlockedButtonsList"></div>
         <div class="dialog-footer">
           <button type="button" class="relock-btn" id="relockBtn">Lock again</button>
@@ -328,9 +336,8 @@
 
   <script>
     (function () {
-      // The protected links and password check live server-side (Cloudflare Pages
-      // Function + secret). This page's HTML contains neither the links nor any
-      // password material; the server only returns the links to an unlocked session.
+      // The public food link is static. Protected link destinations and the
+      // password check stay server-side (Cloudflare Pages Functions + secrets).
       const moreDialog = document.getElementById('moreDialog');
       const moreBtn = document.getElementById('moreBtn');
       const closeDialogBtn = document.getElementById('closeDialogBtn');
@@ -394,13 +401,12 @@
           // Session cookie may have expired even if sessionStorage says unlocked.
           if (!linksLoaded && !(await loadLinks())) {
             showLocked();
-            setTimeout(() => passwordInput.focus(), 60);
             return;
           }
           showUnlocked();
         } else {
+          // Let visitors open the public food link without focusing the password field.
           showLocked();
-          setTimeout(() => passwordInput.focus(), 60);
         }
       }
 
