@@ -10,8 +10,13 @@ export async function onRequestGet(context) {
   let links = [];
   try {
     links = JSON.parse(env.LINKS_JSON || '[]');
+    if (!Array.isArray(links)) throw new TypeError('Expected a link list');
   } catch (e) {
     return json({ ok: false, error: 'not_configured' }, 503);
   }
-  return json(links);
+  // Keep only Tasks and Travel, even if older configuration still includes recipes.
+  return json(links.filter((link) => {
+    const label = typeof link?.label === 'string' ? link.label.trim() : '';
+    return label === 'משימות' || label === 'Travel';
+  }));
 }
